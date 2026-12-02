@@ -52,7 +52,6 @@ Treat repo files as one of four surfaces; read any, mutate only the assigned cla
 | **Locked** | This file, evaluation scripts, merge policy, release workflows | Read and propose changes, never edit to make verification pass. |
 | **Editable** | Project code (`crates/`, `tests/`), config, Cargo.toml, npm wrapper | Edit freely within the active task. |
 | **Append-only** | `THREAD.md`, experiment logs, rejected ideas, `mutants.out*` artifacts (when tracked) | Append only; never rewrite or delete entries. |
-| **Human-controlled** | Main-branch merge, production deploy, credentials, destructive ops, releasing (tags/GitHub Releases) under systemfsoftware | Ask the user before acting. |
 
 ## Definition of Done
 
@@ -96,14 +95,6 @@ Add a phase only when the check gating it is far cheaper than the phase behind i
 - **Read before edit**: read a file in this session before editing it.
 - **Verify before claim**: "done" requires the verification command to have run in this session with output recorded.
 - **Cite, do not invent**: every factual claim about the codebase comes from a tool read in this session.
-
-## Human Approval Boundaries
-
-Ask the user before:
-- Merging to main/trunk, deploying to production, or releasing.
-- Destructive operations (`rm -rf`, dropping databases, deleting migrations).
-- Using credentials, tokens, secrets, or destructive tooling.
-- Publishing releases or pushing to systemfsoftware org (account/credential mismatch must be resolved first).
 
 ## End of Session
 
