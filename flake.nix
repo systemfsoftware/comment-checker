@@ -1,6 +1,12 @@
 {
   description = "comment-checker dev shell: Rust + JS toolchain, no ad-hoc installs";
 
+  nixConfig = {
+    extra-substituters = "https://nix.systemfsoftware.com";
+    extra-trusted-public-keys = "nix-cache-1:wXA8I4DayNW9q6enUyQA/P/nT38pGSTLt374t3gsn7M=";
+    fallback = true;
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     rust-overlay = {
@@ -17,10 +23,7 @@
       lib = nixpkgs.lib;
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
-      packagesFor = system: import nixpkgs {
-        inherit system;
-        overlays = [ (import rust-overlay) ];
-      };
+      packagesFor = system: nixpkgs.legacyPackages.${system}.extend (import rust-overlay);
       forEachSystem = f: lib.genAttrs systems (system: f (packagesFor system));
       version = "0.3.7";
       # tree-sitter-language-pack's build.rs downloads a parser-sources
@@ -30,8 +33,8 @@
       # tree-sitter-language-pack version in Cargo.lock, and tslpSha256
       # equal to this tarball's real hash. TSLP_SOURCE_BUNDLE_URL also
       # accepts file://, which is how the sandboxed build reads it.
-      tslpVersion = "1.20.0";
-      tslpSha256 = "381b9ed7a781f822e43d3b3c8c5d030e3335f19f9c8eb7015b6a6f35a930ea54";
+      tslpVersion = "1.21.0";
+      tslpSha256 = "dd34a501dd698c41447d41948f0c3c1132089ecffe0eb60dd5974853b4cfd0bf";
       tslpParserSources = pkgs: pkgs.fetchurl {
         url = "https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${tslpVersion}/parser-sources-${tslpVersion}.tar.zst";
         sha256 = tslpSha256;
@@ -57,10 +60,12 @@
           src = lib.cleanSourceWith {
             src = ./.;
             filter = path: type:
-              (type == "directory") ||
-              (builtins.elem (baseNameOf path) [ "Cargo.toml" "Cargo.lock" ]) ||
-              (builtins.match ".*/.cargo/.*" path != null) ||
-              (builtins.match ".*/crates/.*" path != null);
+              let rel = lib.removePrefix (toString ./. + "/") (toString path); in
+              !(rel == "repos" || lib.hasPrefix "repos/" rel)
+              && ((type == "directory") ||
+                (builtins.elem (baseNameOf path) [ "Cargo.toml" "Cargo.lock" ]) ||
+                (builtins.match ".*/.cargo/.*" path != null) ||
+                (builtins.match ".*/crates/.*" path != null));
           };
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.pkg-config ];
