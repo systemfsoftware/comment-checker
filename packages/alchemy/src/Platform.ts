@@ -15,6 +15,14 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { Scope } from "effect/Scope";
 import type * as Stream from "effect/Stream";
+import {
+  CapabilityGraph,
+  makeCapabilityGraph,
+  observeLayerBuilds,
+  observeLookups,
+  POLICY_KEY,
+  policyOf,
+} from "./CapabilityGraph.ts";
 import type { Dependencies } from "./Dependencies.ts";
 import { toFqn } from "./FQN.ts";
 import type { HttpEffect } from "./Http.ts";
@@ -24,9 +32,10 @@ import { CurrentNamespace } from "./Namespace.ts";
 import * as Output from "./Output.ts";
 import { ALCHEMY_PHASE } from "./Phase.ts";
 import type { Provider, ProviderCollectionLike } from "./Provider.ts";
+import { omitRenamePolicy } from "./Rename.ts";
 import { Resource, type ResourceLike } from "./Resource.ts";
 import type { Rpc } from "./Rpc.ts";
-import { ServerHost, type ProcessContext } from "./Runtime/Process.ts";
+import { ServerHost, type ProcessContext } from "./Runtime/ServerHost.ts";
 import {
   CurrentRuntimeContext,
   RuntimeContext,
@@ -271,6 +280,20 @@ export interface Platform<
     PlatformIdentity<Id>;
 }
 
+/** A graph, and how a runtime's build is observed into it. */
+const makeRecorder = () => {
+  const graph = makeCapabilityGraph();
+  const memoMap = observeLayerBuilds(Layer.makeMemoMapUnsafe(), graph);
+  return {
+    graph,
+    observe: <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      observeLookups(graph)(effect).pipe(
+        Effect.provideService(CapabilityGraph, graph),
+        Effect.provideService(Layer.CurrentMemoMap, memoMap),
+      ),
+  };
+};
+
 export const Platform = <
   R extends ResourceLike<
     string,
@@ -280,6 +303,13 @@ export const Platform = <
       }
     | undefined
   >,
+  // Requirements and errors of the hooks below. They run in the
+  // resource-construction context, which carries the Stack's providers,
+  // so whatever they need is discharged there.
+  OnCreateE = never,
+  OnCreateR = never,
+  TransformE = never,
+  TransformR = never,
 >(
   type: R["Type"],
   hooks: {
@@ -294,9 +324,9 @@ export const Platform = <
     // `onCreate` runs inside the resource-construction context, which already
     // carries the Stack's providers — so the hook may yield child resources
     // (e.g. an async Worker registering a `WorkflowResource` for a bound
-    // Workflow). Allow an ambient requirement (`any`) rather than forcing
-    // `never`; it is discharged by the surrounding provider context.
-    onCreate?: (resource: R, props: any) => Effect.Effect<void, never, any>;
+    // Workflow). Its requirements are discharged by the surrounding
+    // provider context.
+    onCreate?: (resource: R, props: any) => Effect.Effect<void, OnCreateE, OnCreateR>;
     /**
      * Transform the user-supplied props before the underlying resource is
      * declared. Runs in the resource-construction context (Stack, Namespace,
@@ -306,7 +336,7 @@ export const Platform = <
      * (guard on `globalThis.__ALCHEMY_RUNTIME__`) — the hook is evaluated
      * wherever the props effect is, including inside deployed bundles.
      */
-    transformProps?: (id: string, props: any) => Effect.Effect<any, any, any>;
+    transformProps?: (id: string, props: any) => Effect.Effect<any, TransformE, TransformR>;
   },
   methods?: { [key: string]: any },
 ): any => {
@@ -432,7 +462,9 @@ export const Platform = <
                     // the plain props object — the second call site (in
                     // `cls.make`) already does this.
                     Effect.isEffect(props) ? props : Effect.succeed(props ?? {}),
-                    (resolved) => hooks.onCreate!(resource as R, resolved),
+                    // Resources the hook declares are not the renamed
+                    // resource (#2219).
+                    (resolved) => omitRenamePolicy(hooks.onCreate!(resource as R, resolved)),
                   )
                 : Effect.void,
             ),
@@ -483,6 +515,14 @@ export const Platform = <
       static readonly Platform = Context.Service<Platform, Platform>(`Platform<${type}<${id}>>`);
       static of = (shape: any) => shape;
       static make = (props: Props, impl: Impl) => {
+        // What this runtime's processes and tools reach, recorded while its
+        // Layers build (CapabilityGraph.ts). Every Layer built through this
+        // memo map, `Effect.provide` inside the program included, gets a
+        // frame; every service the program looks up and every binding it
+        // binds lands on the frame current at that moment.
+        // A deployed runtime records nothing: the bundler folds the flag, and
+        // the recorder is left out of the bundle.
+        const recorder = globalThis.__ALCHEMY_RUNTIME__ ? undefined : makeRecorder();
         // build the Layer once for the root Self
         const SelfLayer = Layer.effect(
           Self,
@@ -511,18 +551,28 @@ export const Platform = <
               // SIGTERM window). Request-coupled cleanup belongs in
               // handlers, where the bridge provides a per-event scope.
               const buildScope = yield* Effect.scope;
+              // Only a plan records: at runtime the same build runs unobserved.
+              const recording =
+                recorder !== undefined && (yield* ALCHEMY_PHASE) === "plan" ? recorder : undefined;
+              const recorded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+                recording === undefined ? effect : recording.observe(effect);
               const instance = Object.assign(
                 yield* resource(id, props as any).pipe(
                   Effect.flatMap(
                     (resource) =>
-                      hooks.onCreate?.(resource, props).pipe(Effect.map(() => resource)) ??
-                      Effect.succeed(resource),
+                      hooks.onCreate?.(resource, props).pipe(
+                        omitRenamePolicy,
+                        Effect.map(() => resource),
+                      ) ?? Effect.succeed(resource),
                   ),
                 ),
                 runtimeContext,
               );
 
+              // Resources init declares are not the renamed resource (#2219).
               yield* impl.pipe(
+                recorded,
+                omitRenamePolicy,
                 Effect.flatMap((impl) => {
                   // An `alwaysServe` runtime serves routes of its own, so it
                   // boots even when the program returns nothing.
@@ -563,36 +613,23 @@ export const Platform = <
                       const configProvider = yield* ConfigProvider.ConfigProvider;
                       const phase = yield* ALCHEMY_PHASE;
 
+                      // At runtime the ambient provider is `runtimeConfigProvider`;
+                      // reads pass straight through.
+                      if (phase !== "plan") {
+                        return configProvider;
+                      }
                       return ConfigProvider.make(
                         Effect.fnUntraced(function* (path) {
                           const ctx = yield* CurrentRuntimeContext;
                           // `set`/`get` store keys verbatim, so canonicalize the
                           // logical config path here (the caller's job) before
                           // handing it to the RuntimeContext.
-                          const key = sanitizeKey(path.map((p) => p.toString()).join("_"));
+                          const key = sanitizeKey(path.join("_"));
                           const node = yield* configProvider.load(path);
-                          if (phase === "plan" && node) {
-                            // bind it to the RuntimeContext if running in plan phase
+                          if (node) {
                             const output = Output.literal(Redacted.make(node.value));
                             yield* ctx?.set(key, output) ?? Effect.void;
-                            return node;
-                          } else if (phase === "runtime" && ctx) {
-                            // retrieve from the RuntimeContext if running in runtime phase
-                            const value = yield* ctx.get<unknown>(key);
-                            if (value) {
-                              // `get` JSON-decodes unbound env values (`"true"` →
-                              // `true`), but a `Value` node holds the raw string the
-                              // `Config` schema parses.
-                              return ConfigProvider.makeValue(
-                                Redacted.isRedacted(value)
-                                  ? String(Redacted.value(value))
-                                  : typeof value === "string"
-                                    ? value
-                                    : JSON.stringify(value),
-                              );
-                            }
                           }
-                          // fallback to the config provider otherwise
                           return node;
                         }),
                       );
@@ -650,6 +687,18 @@ export const Platform = <
                   ),
                 ),
               );
+
+              if (recording !== undefined) {
+                const reached = recording.graph.describe();
+                if (reached.length > 0) {
+                  // The limit at runtime: a tool that uses a binding not
+                  // listed under it dies (CapabilityGraph.ts).
+                  yield* runtimeContext.set(
+                    POLICY_KEY,
+                    Output.literal(JSON.stringify(policyOf(reached))),
+                  );
+                }
+              }
 
               instance.Props = {
                 ...props,

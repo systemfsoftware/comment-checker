@@ -12,6 +12,7 @@ import type * as Event from "./Event.ts";
 import { FilterJson } from "./Filter.ts";
 import * as Key from "./Key.ts";
 import * as Middleware from "./Middleware.ts";
+import * as Query from "./Query.ts";
 import * as Read from "./Read.ts";
 import type * as DomainStream from "./Stream.ts";
 import * as View from "./View.ts";
@@ -24,8 +25,12 @@ import * as View from "./View.ts";
  * @internal
  */
 
-/** What `watch` sends: a state with its cursor. */
+/** What a stream's `watch` sends: a state with its cursor. */
 const snapshotSchema = (state: Schema.Top) => Schema.Struct({ state, cursor: Schema.Number });
+
+/** What a view's `snapshot` and `watch` send: a state with its cursor and the last fact it applied. */
+const viewSnapshotSchema = (state: Schema.Top) =>
+  Schema.Struct({ state, cursor: Schema.Number, position: Schema.NullOr(Read.Position) });
 
 /** Something an Api can expose for reading. */
 export type Readable = View.Any | DomainStream.Any;
@@ -95,9 +100,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
         Rpc.make(`${name}.peek`, {
           payload: {
             key,
-            atLeast: Schema.optional(
-              Schema.Struct({ stream: Schema.String, version: Schema.Number }),
-            ),
+            atLeast: Schema.optional(Query.AtLeastJson),
           },
           success: latest,
           error: waitError,
@@ -127,6 +130,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
         Rpc.make(`${name}.list`, {
           payload: {
             key,
+            atLeast: Schema.optional(Query.AtLeastJson),
             where: Schema.optional(FilterJson),
             order: Schema.optional(Schema.Literals(["asc", "desc"])),
             take: Schema.optional(Schema.Number),
@@ -136,7 +140,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
             entries: Schema.Array(recorded),
             cursor: Schema.NullOr(Schema.Number),
           }),
-          error,
+          error: waitError,
         }),
       ),
     };
@@ -154,9 +158,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
         Rpc.make(`${name}.get`, {
           payload: {
             key,
-            atLeast: Schema.optional(
-              Schema.Struct({ stream: Schema.String, version: Schema.Number }),
-            ),
+            atLeast: Schema.optional(Query.AtLeastJson),
             where: Schema.optional(FilterJson),
           },
           success: state,
@@ -166,7 +168,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
       watch: guard(
         Rpc.make(`${name}.watch`, {
           payload: { key, where: Schema.optional(FilterJson) },
-          success: snapshotSchema(state),
+          success: viewSnapshotSchema(state),
           error,
           stream: true,
         }),
@@ -187,9 +189,7 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
         Rpc.make(`${name}.list`, {
           payload: {
             key,
-            atLeast: Schema.optional(
-              Schema.Struct({ stream: Schema.String, version: Schema.Number }),
-            ),
+            atLeast: Schema.optional(Query.AtLeastJson),
             where: Schema.optional(FilterJson),
             order: Schema.optional(Schema.Literals(["asc", "desc"])),
             take: Schema.optional(Schema.Number),
@@ -206,12 +206,10 @@ export const readRpcs = (entry: Readable): ReadRpcs => {
         Rpc.make(`${name}.snapshot`, {
           payload: {
             key,
-            atLeast: Schema.optional(
-              Schema.Struct({ stream: Schema.String, version: Schema.Number }),
-            ),
+            atLeast: Schema.optional(Query.AtLeastJson),
             where: Schema.optional(FilterJson),
           },
-          success: snapshotSchema(state),
+          success: viewSnapshotSchema(state),
           error: waitError,
         }),
       ),

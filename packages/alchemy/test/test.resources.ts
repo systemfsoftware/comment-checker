@@ -18,11 +18,8 @@ import { Platform, type Main, type PlatformProps } from "@/Platform.ts";
 import * as Provider from "@/Provider.ts";
 import { LOCAL_ID_PREFIX, type ProviderMode } from "@/ProviderMode.ts";
 import { Resource, type ResourceBinding } from "@/Resource";
-import {
-  createHostRuntimeContext,
-  type HostRuntimeContext,
-  type ServerHost,
-} from "@/Runtime/Process.ts";
+import { createHostRuntimeContext, type HostRuntimeContext } from "@/Runtime/Process.ts";
+import { type ServerHost } from "@/Runtime/ServerHost.ts";
 import { unpackEnvValue } from "@/RuntimeContext.ts";
 import { Stack } from "@/Stack";
 import * as State from "@/State/index";
@@ -1393,6 +1390,35 @@ export const capturedConfigHost = (mode: string) =>
     );
   });
 
+// HookHost — a Platform whose `onCreate` hook declares a child resource
+// (`<id>Token`), like a Cloudflare Worker minting the API token behind
+// `R2.S3Credentials`. Pins that a host's `renamedFrom` stays on the host
+// (#2219).
+export interface HookHost extends Resource<
+  "Test.HookHost",
+  CapturedConfigHostProps,
+  { ok: boolean }
+> {}
+
+export const HookHost: Platform<
+  HookHost,
+  ServerHost,
+  Main<ServerHost>,
+  HostRuntimeContext
+> = Platform("Test.HookHost", {
+  createRuntimeContext: createHostRuntimeContext("Test.HookHost"),
+  onCreate: (host) => Bucket(`${host.LogicalId}Token`, { name: "token" }).pipe(Effect.asVoid),
+});
+
+export const hookHostProvider = () =>
+  Provider.succeed(HookHost, {
+    list: () => Effect.succeed([]),
+    reconcile: Effect.fn(function* () {
+      return { ok: true };
+    }),
+    delete: Effect.fn(function* () {}),
+  });
+
 // LookupTarget — a resource found by `name` through `LookupTarget.lookup`.
 // `lookupTargets` stands in for the cloud: tests put the resources no stack
 // manages into it, keyed by a name unique to the test (files run their tests
@@ -1523,6 +1549,7 @@ export const TestLayers = () =>
     driftResourceProvider(),
     modalResourceProvider(),
     capturedConfigHostProvider(),
+    hookHostProvider(),
     lookupTargetProvider(),
     unsupportedLookupProvider(),
     optionalPropsProvider(),
