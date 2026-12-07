@@ -3,7 +3,7 @@ import * as Namespace from "alchemy/Namespace";
 import * as Output from "alchemy/Output";
 import { defaultProviderMode } from "alchemy/ProviderMode";
 import type { ResourceBinding } from "alchemy/Resource";
-import { isYieldableEffectLike } from "alchemy/Util/effect";
+import { isYieldableEffectLike, yieldDeclared } from "alchemy/Util/effect";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -49,6 +49,11 @@ import { isStream } from "../Stream/Stream.ts";
 import { isIndex } from "../Vectorize/VectorizeIndex.ts";
 import { isVpcService } from "../VpcService/VpcService.ts";
 import { isDispatchNamespace } from "../WorkersForPlatforms/DispatchNamespace.ts";
+import { isDispatchBinding } from "../WorkersForPlatforms/Get.ts";
+import {
+  dispatchNamespaceBinding,
+  resolveOutboundWorker,
+} from "../WorkersForPlatforms/internal/outbound.ts";
 import {
   isWorkflowLike,
   isWorkflowResource,
@@ -151,6 +156,8 @@ export const bindWorkerAsyncBindings = Effect.fn(function* (
       const bindingEff = props.env?.[bindingName] as
         | WorkerBindingResource
         | Effect.Effect<WorkerBindingResource>;
+      // An `undefined` entry is no binding.
+      if (bindingEff === undefined) continue;
       // A Container bound directly in `env` declares a container-backed
       // Durable Object class: the Container IS the DO namespace binding plus
       // its ContainerApplication. Handled before the generic Effect
@@ -172,6 +179,23 @@ export const bindWorkerAsyncBindings = Effect.fn(function* (
           yield* resolveBucket(bindingEff.bucket),
           bindingEff.access,
         );
+        continue;
+      }
+      // `Cloudflare.WorkersForPlatforms.Get(namespace, …)` is also an Effect
+      // (its Effect-native form yields the dispatch client): bind it under
+      // the env key instead of yielding it.
+      if (isDispatchBinding(bindingEff)) {
+        env[bindingName] = bindingEff;
+        yield* resource.bind`${bindingName}`({
+          bindings: [
+            dispatchNamespaceBinding(
+              bindingName,
+              yield* yieldDeclared(bindingEff.namespace),
+              yield* resolveOutboundWorker(bindingEff.options),
+              bindingEff.options,
+            ),
+          ],
+        });
         continue;
       }
       // Bindings can be passed as a plain resource value, an Effect that
@@ -501,7 +525,7 @@ const bindDurableObjectContainers = Effect.fn(function* (
       return yield* Effect.die(
         new DurableObjectContainerBindingError({
           bindingName,
-          message: `Cloudflare.DurableObject("${className}", { containers }) lists a Container that is not Durable Object-managed. Declare it with schedulingPolicy: "durable_object" and an image source (image, or context/dockerfile).`,
+          message: `Cloudflare.DurableObject("${className}", { containers }) lists a Container that is not Durable Object-managed. Declare it with schedulingPolicy: "durable_object" and an image source (main, image, or context/dockerfile).`,
         }),
       );
     }
