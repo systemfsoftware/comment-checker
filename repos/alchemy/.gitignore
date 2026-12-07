@@ -60,6 +60,7 @@ packages/cloudflare-runtime/src/rolldown/out/
 .cache
 .turbo
 coverage
+.vitest
 test-results
 .bundle-benchmark
 packages/alchemy/docs
@@ -78,6 +79,7 @@ examples/cloudflare-worker/src/scratch.ts
 !/packages/alchemy/bin/register-dev-mode.js
 !/packages/alchemy/bin/register-oxc.js
 .tmp
+build:*
 # the lockfile-pinning test fixture is a checked-in lockfile, not a generated one
 !packages/integration-tests/test/AWS/Lambda/fixtures/lockfile-pinning/pnpm/pnpm-lock.yaml
 
@@ -96,6 +98,8 @@ examples/cloudflare-worker/src/scratch.ts
 !packages/github/src/globals.d.ts
 !packages/stripe/src/globals.d.ts
 !packages/hetzner/src/globals.d.ts
+!packages/convex/src/globals.d.ts
+!packages/digitalocean/src/globals.d.ts
 !packages/archil/src/globals.d.ts
 !packages/boat/src/globals.d.ts
 !packages/neon/src/globals.d.ts
@@ -104,4 +108,5 @@ examples/cloudflare-worker/src/scratch.ts
 
 # pkg pack output (CI artifact hand-off)
 .pkg
-
+# The Domain prover's conformance tests write each table as an aggregate while they run.
+packages/domain/test/conformance/*.generated.aggregate.ts
