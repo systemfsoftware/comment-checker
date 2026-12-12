@@ -25,7 +25,7 @@
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
       packagesFor = system: nixpkgs.legacyPackages.${system}.extend (import rust-overlay);
       forEachSystem = f: lib.genAttrs systems (system: f (packagesFor system));
-      version = "0.3.7";
+      version = "0.3.8";
       # tree-sitter-language-pack's build.rs downloads a parser-sources
       # tarball at compile time; the nix sandbox has no network, so the
       # bundle rides in as a hash-pinned fetchurl (like Cargo.lock —
