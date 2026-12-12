@@ -16,9 +16,13 @@
     # The shared release toolchain. Its own nixpkgs stays its own: the apps it
     # builds assert the pnpm version its lockfile was resolved with.
     pnpm-release-management.url = "github:systemfsoftware/pnpm-release-management";
+    tool-sandbox = {
+      url = "github:systemfsoftware/tool-sandbox";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, rust-overlay, pnpm-release-management }:
+  outputs = { self, nixpkgs, rust-overlay, pnpm-release-management, tool-sandbox }:
     let
       lib = nixpkgs.lib;
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
@@ -91,133 +95,11 @@
           };
         };
 
-      # A working directory reaches the sandbox only when every character is in
-      # `[A-Za-z0-9_/.-]`, because SBPL has no escape syntax: a crafted `$PWD`
-      # could otherwise close the `(subpath "...")` string and append grants of
-      # its own. `/` and `$HOME` are refused for the same reason on Linux, where
-      # read-only there means the whole filesystem or the whole home directory, and
-      # an empty `$PWD` is refused so bwrap is never handed an empty bind. The hook
-      # reads its payload on stdin, so a refused directory costs file reads, never
-      # the check itself.
-      cwdGuard = ''
-        safe_cwd() {
-          home_real="$(cd "$HOME" 2>/dev/null && pwd -P)"
-          case "$1" in
-            "" | / | "$HOME" | "''${HOME%/}" | "$home_real" | "''${home_real%/}") return 1 ;;
-            *[!A-Za-z0-9_/.-]*)
-              echo "comment-checker: no read access for a working directory outside [A-Za-z0-9_/.-]: $1" >&2
-              return 1
-              ;;
-          esac
-          return 0
-        }
-        refuse_cwd() {
-          echo "comment-checker: refusing to run: working directory '$1' is not a plain path in [A-Za-z0-9_/.-]" >&2
-          exit 1
-        }
-      '';
-
-      # Seatbelt baseline: (deny default) plus the minimum a native binary needs to
-      # exec (dyld shared cache, libSystem, mach lookups, the inherited TTY).
-      # Network stays denied by the default rule.
-      seatbelt = pkgs: pkgs.writeText "comment-checker.sb" ''
-        (version 1)
-        (deny default)
-        (allow process-fork)
-        (allow process-exec)
-        (allow signal (target same-sandbox))
-        (allow sysctl-read)
-        (allow file-read-metadata)
-        (allow mach-lookup
-            (global-name "com.apple.system.notification_center")
-            (global-name "com.apple.system.logger")
-            (global-name "com.apple.distributed_notifications@Uv3")
-            (global-name "com.apple.CoreServices.coreservicesd")
-            (global-name "com.apple.FSEvents"))
-        (allow file-read-data (literal "/"))
-        (allow file-read*
-            (subpath "/nix")
-            (subpath "/usr/lib")
-            (subpath "/usr/share")
-            (subpath "/System")
-            (subpath "/Library")
-            (subpath "/private/etc")
-            (subpath "/private/var/db/dyld")
-            (subpath "/private/var/db/timezone"))
-        (allow file-map-executable (subpath "/nix"))
-        (allow file-read* (subpath "/dev/fd"))
-        (allow file-read* file-write* file-ioctl
-            (literal "/dev/tty")
-            (regex #"^/dev/ttys[0-9]+$"))
-        (allow file-read* file-write*
-            (literal "/dev/null")
-            (literal "/dev/zero")
-            (literal "/dev/random")
-            (literal "/dev/urandom"))
-      '';
-
-      # The one sandbox builder. `binary` is the executable the wrapper runs;
-      # `cwdMode` selects whether an unsafe working directory is refused
-      # ("required") or simply left unreadable ("optional"). The default package
-      # and the conformance probe are both built through this function so the
-      # sandbox flags cannot drift between what ships and what CI proves.
-      #
-      # Linux: no /proc, /etc, /usr or /lib bind. The evaluation derivation
-      # patchelfs, so the binary resolves its loader and libc from /nix/store;
-      # mounting procfs is refused on hosts that forbid it, and passing the host
-      # environment through would hand every secret to the tool.
-      mkSandbox = pkgs: { name, binary, cwdMode }:
-        let
-          requireCwd = cwdMode == "required";
-          linuxCwd = if requireCwd then ''
-            real="$(pwd -P)"
-            safe_cwd "$real" || refuse_cwd "$real"
-            binds=(--ro-bind "$real" "$real" --chdir "$real")
-          '' else ''
-            real="$(pwd -P)"
-            binds=()
-            safe_cwd "$real" && binds=(--ro-bind "$real" "$real" --chdir "$real")
-          '';
-          darwinCwd = if requireCwd then ''
-            real="$(pwd -P)"
-            safe_cwd "$real" || refuse_cwd "$real"
-            cwdRules=" (subpath \"$real\")"
-          '' else ''
-            real="$(pwd -P)"
-            cwdRules=""
-            safe_cwd "$real" && cwdRules=" (subpath \"$real\")"
-          '';
-        in
-        if pkgs.stdenv.hostPlatform.isLinux then
-          pkgs.writeShellScriptBin name ''
-            ${cwdGuard}
-            ${linuxCwd}
-            exec ${pkgs.bubblewrap}/bin/bwrap \
-              --ro-bind /nix/store /nix/store \
-              --dev /dev --tmpfs /tmp \
-              --unshare-all --new-session --clearenv --die-with-parent \
-              "''${binds[@]}" \
-              -- ${binary} "$@"
-          ''
-        else if pkgs.stdenv.hostPlatform.isDarwin then
-          pkgs.writeShellScriptBin name ''
-            ${cwdGuard}
-            ${darwinCwd}
-            profile=$(cat ${seatbelt pkgs})
-            [ -n "$cwdRules" ] && profile="$profile
-            (allow file-read*$cwdRules)"
-            err=$(mktemp "''${TMPDIR:-/tmp}/${name}.XXXXXX")
-            trap 'rm -f "$err"' EXIT INT TERM
-            /usr/bin/env -i /usr/bin/sandbox-exec -p "$profile" -- ${binary} "$@" 2>"$err"
-            status=$?
-            grep -vF 'sandbox-exec is deprecated' "$err" >&2
-            exit $status
-          ''
-        else
-          throw "${name}: no sandbox for ${pkgs.stdenv.hostPlatform.system}";
+      sandbox = { name = "comment-checker"; cwdAccess = "ro"; };
+      wrap = pkgs: args: tool-sandbox.lib.wrapSandboxed pkgs (sandbox // args);
 
       # The probe that proves the sandbox, run once unwrapped and once through
-      # mkSandbox by scripts/sandbox-conformance.sh.
+      # tool-sandbox by scripts/sandbox-conformance.sh.
       probe = pkgs: pkgs.writeShellScriptBin "sandbox-probe" (builtins.readFile ./nix/sandbox-probe.sh);
     in
     {
@@ -228,11 +110,7 @@
       packages = forEachSystem (pkgs:
         let
           unwrapped = mkCommentChecker pkgs;
-          sandboxed = mkSandbox pkgs {
-            name = "comment-checker";
-            binary = "${unwrapped}/bin/comment-checker";
-            cwdMode = "optional";
-          };
+          sandboxed = wrap pkgs { binary = "${unwrapped}/bin/comment-checker"; };
           own = {
             comment-checker = sandboxed;
             comment-checker-unwrapped = unwrapped;
@@ -256,12 +134,8 @@
         in
         {
           sandbox-probe-raw = raw;
-          sandbox-probe = mkSandbox pkgs {
-            name = "sandbox-probe";
-            binary = "${raw}/bin/sandbox-probe";
-            cwdMode = "optional";
-          };
-        });
+          sandbox-probe = wrap pkgs { name = "sandbox-probe"; binary = "${raw}/bin/sandbox-probe"; };
+        } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (tool-sandbox.lib.mkSandboxChecks pkgs sandbox));
 
       devShells = lib.genAttrs linuxSystems (system:
         let
@@ -277,11 +151,7 @@
               pkgs.pnpm_11
               pkgs.zstd
               pkgs.actionlint
-              (mkSandbox pkgs {
-                name = "comment-checker";
-                binary = "${mkCommentChecker pkgs}/bin/comment-checker";
-                cwdMode = "optional";
-              })
+              (wrap pkgs { binary = "${mkCommentChecker pkgs}/bin/comment-checker"; })
               # github-release-management, version-management, changeset-management:
               # the shared release workflow runs them through `nix develop`.
               pnpm-release-management.packages.${pkgs.stdenv.hostPlatform.system}.release-tools

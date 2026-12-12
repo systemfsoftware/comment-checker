@@ -245,7 +245,8 @@
       "inputs": {
         "nixpkgs": "nixpkgs",
         "pnpm-release-management": "pnpm-release-management",
-        "rust-overlay": "rust-overlay_4"
+        "rust-overlay": "rust-overlay_4",
+        "tool-sandbox": "tool-sandbox"
       }
     },
     "rust-overlay": {
@@ -363,6 +364,26 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "tool-sandbox": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797111076,
+        "narHash": "sha256-BTLjQYiuIKwaRyeMDA2MggXrKHS9iWdxP1RI5mcP5Ws=",
+        "owner": "systemfsoftware",
+        "repo": "tool-sandbox",
+        "rev": "a73287a8be9aa686e6066405de9e22f8ad8e51f2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "systemfsoftware",
+        "repo": "tool-sandbox",
         "type": "github"
       }
     }
