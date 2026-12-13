@@ -109,6 +109,7 @@ jobs:
       # nix flake check builds the tool-sandbox checks, which run bubblewrap; Ubuntu 24.04 restricts the
       # unprivileged user namespaces it needs through AppArmor.
       - name: Permit unprivileged user namespaces for bubblewrap
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
