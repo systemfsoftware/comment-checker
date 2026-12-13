@@ -15,7 +15,10 @@
     };
     # The shared release toolchain. Its own nixpkgs stays its own: the apps it
     # builds assert the pnpm version its lockfile was resolved with.
-    pnpm-release-management.url = "github:systemfsoftware/pnpm-release-management";
+    pnpm-release-management = {
+      url = "github:systemfsoftware/pnpm-release-management";
+      inputs.comment-checker.follows = "";
+    };
     tool-sandbox = {
       url = "github:systemfsoftware/tool-sandbox";
       inputs.nixpkgs.follows = "nixpkgs";
