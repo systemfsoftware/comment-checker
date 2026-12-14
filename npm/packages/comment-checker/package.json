@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "^4.2.0",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "effect": "^4.2.0",
     "oxlint": "latest",
     "tsdown": "latest",
