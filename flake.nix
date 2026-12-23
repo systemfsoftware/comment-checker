@@ -126,7 +126,7 @@
               inherit pkgs;
               src = self;
               pname = "comment-checker";
-              pnpm = pkgs.pnpm_11;
+              pnpm = pkgs.pnpm_12;
             };
           in
           workspace));
@@ -151,7 +151,7 @@
               pkgs.cargo-mutants
               pkgs.gcc
               pkgs.nodejs
-              pkgs.pnpm_11
+              pkgs.pnpm_12
               pkgs.zstd
               pkgs.actionlint
               (wrap pkgs { binary = "${mkCommentChecker pkgs}/bin/comment-checker"; })
