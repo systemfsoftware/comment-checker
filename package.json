@@ -3,7 +3,7 @@
   "version": "0.3.8",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.27.0",
+  "packageManager": "pnpm@12.9.0",
   "scripts": {
     "build": "turbo build",
     "typecheck": "turbo typecheck",
