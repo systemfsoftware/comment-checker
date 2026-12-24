@@ -12,6 +12,19 @@ queue_rules:
       - check-success = check
     merge_conditions:
       - check-success = check
+  - name: beta-sync
+    merge_method: merge
+    batch_size: 1
+    queue_conditions:
+      - base = beta
+      - head = changeset-release/sync-beta
+      - or:
+          - check-success = harness / review-gate
+          - approved-reviews-by = ryanleecode
+      - check-success = check
+    merge_conditions:
+      - check-success = check
+
   - name: default
     # Checked on the PR itself before it enters the queue.
     queue_conditions:
