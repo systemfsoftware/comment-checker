@@ -9,19 +9,17 @@
   // revision.
   "base": "master",
   "branch": "changeset-release/master",
+  // pnpm plans and writes versions. A push to `beta` releases prereleases.
   "versioning": {
-    // The version lives in several surfaces; the root package.json owns it and
-    // every other surface is rewritten to match on each bump.
-    "strategy": "surfaces",
-    "manifest": "package.json",
-    "changelog": "CHANGELOG.md",
     "surfaces": [
-      { "kind": "cargo", "path": "Cargo.toml" },
-      { "kind": "json", "path": "npm/packages/comment-checker/package.json" },
-      { "kind": "nix", "path": "flake.nix" },
-      { "kind": "json", "path": ".claude-plugin/plugin.json" },
+      {"kind": "cargo", "path": "Cargo.toml", "package": "@systemfsoftware/claude-code-comment-checker"},
+      {"kind": "json", "path": "package.json", "package": "@systemfsoftware/claude-code-comment-checker"},
+      {"kind": "nix", "path": "flake.nix", "package": "@systemfsoftware/claude-code-comment-checker"},
+      {"kind": "json", "path": ".claude-plugin/plugin.json", "package": "@systemfsoftware/claude-code-comment-checker"},
     ],
   },
+  // Released with tags and GitHub Releases, never published to npm.
+  "privatePackages": ["@systemfsoftware/claude-code-comment-checker"],
   "gate": { "strategy": "turbo", "task": "build" },
   // Releases up to 0.3.6 were tagged v<version> before this toolchain; it
   // names every later release <name>@v<version>.

@@ -5,7 +5,7 @@ name: CI
 # packaging rehearsal. A newer push to a pull request cancels its older run; master and the queue drafts never cancel.
 on:
   push:
-    branches: [master]
+    branches: [master, beta]
   pull_request:
   workflow_dispatch:
 
