@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.9
+
+### Patch Changes
+
+- Releases are versioned by pnpm from this version on. The code is unchanged.
+
 ## 0.3.8
 
 ### Patch Changes
