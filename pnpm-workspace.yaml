@@ -1,3 +1,6 @@
+versioning:
+  changelog:
+    storage: repository
 packages:
   - 'npm/packages/*'
 allowBuilds:

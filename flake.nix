@@ -126,6 +126,7 @@
               inherit pkgs;
               src = self;
               pname = "comment-checker";
+              members = [ "@systemfsoftware/claude-code-comment-checker" ];
               pnpm = pkgs.pnpm_12;
             };
           in
