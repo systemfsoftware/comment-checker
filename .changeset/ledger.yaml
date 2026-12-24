@@ -1,0 +1,4 @@
+"@systemfsoftware/claude-code-comment-checker@0.3.9":
+  dir: npm/packages/comment-checker
+  intents:
+    - pnpm-versioning

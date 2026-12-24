@@ -1,6 +1,6 @@
 {
   "name": "@systemfsoftware/claude-code-comment-checker",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "description": "Claude Code PostToolUse hook that blocks unnecessary comments (npm distribution launcher)",
   "license": "Apache-2.0",
