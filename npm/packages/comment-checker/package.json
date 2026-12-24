@@ -24,9 +24,9 @@
     "lint": "f=${OXLINT_FORMAT:-${AGENT:+agent}}; oxlint . --format=${f:-default}"
   },
   "devDependencies": {
-    "@effect/platform-node": "^4.2.0",
+    "@effect/platform-node": "^4.2.1",
     "@types/node": "^24.19.4",
-    "effect": "^4.2.0",
+    "effect": "^4.2.1",
     "oxlint": "latest",
     "tsdown": "latest",
     "typescript": "latest"
