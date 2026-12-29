@@ -250,11 +250,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797111076,
-        "narHash": "sha256-BTLjQYiuIKwaRyeMDA2MggXrKHS9iWdxP1RI5mcP5Ws=",
+        "lastModified": 1797305036,
+        "narHash": "sha256-bBfQueVO2unDrnEKt6Qag3pBase1fuWAnPmN2j7l+4E=",
         "owner": "systemfsoftware",
         "repo": "tool-sandbox",
-        "rev": "a73287a8be9aa686e6066405de9e22f8ad8e51f2",
+        "rev": "d5defc77d1bf20678fb65f045ccf863dea2eab85",
         "type": "github"
       },
       "original": {
